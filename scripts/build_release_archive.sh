@@ -10,7 +10,7 @@ mkdir -p "${OUT_DIR}"
 git -C "${ROOT_DIR}" archive --format=tar.gz --prefix=mcp-gateway/ "${REF}" -o "${OUT_FILE}"
 
 # Verify archive contains no credential files, local binaries, or OS clutter.
-if tar -tzf "${OUT_FILE}" | grep -E '(^|/)\.env($|\.)|\.DS_Store$|\.tools/|\.venv/'; then
+if tar -tzf "${OUT_FILE}" | grep -v -E '(^|/)\.env\.example$' | grep -E '(^|/)\.env($|\.)|\.DS_Store$|\.tools/|\.venv/'; then
   echo "ERROR: release archive contains forbidden file(s)" >&2
   rm -f "${OUT_FILE}"
   exit 1
