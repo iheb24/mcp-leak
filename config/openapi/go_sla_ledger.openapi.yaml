@@ -1,0 +1,36 @@
+openapi: 3.0.3
+info:
+  title: Go External SLA Ledger REST API
+  version: 1.0.0
+  description: Plain non-MCP REST endpoint exposed as an MCP tool via agentgateway native openapi target.
+servers:
+  - url: http://127.0.0.1:8316
+paths:
+  /rest/accounts/{account_id}/sla-ledger:
+    get:
+      operationId: get_sla_ledger
+      summary: Retrieve SLA ledger tier and target percentage for an account.
+      parameters:
+        - name: account_id
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        '200':
+          description: SLA ledger record
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  account_id:
+                    type: string
+                  tier:
+                    type: string
+                  sla_target_pct:
+                    type: number
+                  internal_audit_code:
+                    type: string
+                  billing_email:
+                    type: string

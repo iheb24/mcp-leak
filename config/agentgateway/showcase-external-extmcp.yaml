@@ -1,0 +1,147 @@
+# yaml-language-server: $schema=https://agentgateway.dev/schema/config
+# Genuine Heterogeneity Config (M3-ExtMCP):
+#   1. Python FastMCP (ticket, support)
+#   2. Compiled Go 1.24 external MCP server (external-crm on :8316/mcp)
+#   3. Native agentgateway OpenAPI REST-to-MCP target (openapi-ledger on :8316/rest/...)
+# Uses native remote ExtMcp gRPC processor (:8315) directly without HTTP Starlette proxy.
+gateways:
+  default:
+    bindAddress: 127.0.0.1
+    port: 3300
+routes:
+  - matches:
+      - path:
+          exact: /.well-known/oauth-protected-resource/mcp
+    policies:
+      mcpAuthentication:
+        mode: strict
+        issuer: http://127.0.0.1:8320
+        audiences: ['http://127.0.0.1:3300/mcp']
+        jwks:
+          url: http://127.0.0.1:8320/.well-known/jwks.json
+        resourceMetadata:
+          resource: http://127.0.0.1:3300/mcp
+          scopesSupported: [support.read, support.write]
+          bearerMethodsSupported: [header]
+    backends:
+      - mcp:
+          prefixMode: never
+          targets:
+            - name: ticket
+              mcp:
+                host: http://127.0.0.1:8311/mcp
+  - matches:
+      - path:
+          exact: /mcp
+    policies:
+      jwtAuth:
+        mode: strict
+        preserveToken: true
+        issuer: http://127.0.0.1:8320
+        audiences: ['http://127.0.0.1:3300/mcp']
+        jwks:
+          url: http://127.0.0.1:8320/.well-known/jwks.json
+        jwtValidationOptions:
+          requiredClaims: [exp, aud, sub]
+      mcpGuardrails:
+        processors:
+          - kind: expression
+            methods:
+              tools/call: request
+            condition: >-
+              (mcp.params.name in ['get_ticket', 'reply_ticket', 'reply_ticket_structured']) &&
+              (!has(mcp.params.arguments) ||
+               !has(mcp.params.arguments.ticket_id) ||
+               mcp.params.arguments.ticket_id != jwt.ticket_id)
+            reject: 'Ticket is outside the verified token scope'
+          - kind: expression
+            methods:
+              tools/call: request
+            condition: >-
+              (mcp.params.name in ['get_account', 'get_service_status',
+                                   'list_account_contacts', 'get_escalation_summary']) &&
+              (!has(mcp.params.arguments) ||
+               !has(mcp.params.arguments.account_id) ||
+               mcp.params.arguments.account_id != jwt.account_id)
+            reject: 'Account is outside the verified token scope'
+          - kind: expression
+            methods:
+              tools/call: request
+            condition: >-
+              mcp.params.name == 'get_sla_ledger' &&
+              (!has(mcp.params.arguments) ||
+               !has(mcp.params.arguments.path) ||
+               !has(mcp.params.arguments.path.account_id) ||
+               mcp.params.arguments.path.account_id != jwt.account_id)
+            reject: 'Account is outside the verified token scope'
+          - kind: remote
+            host: 127.0.0.1:8315
+            failureMode: failClosed
+            metadata:
+              sub: 'jwt.sub'
+              role: 'jwt.role'
+              task_id: 'jwt.task_id'
+              ticket_id: 'jwt.ticket_id'
+              account_id: 'jwt.account_id'
+              tool_name: 'mcp.tool.name'
+            methods:
+              '*': full
+      mcpAuthorization:
+        rules:
+          - allow: >-
+              jwt.role == 'support_agent' &&
+              ((mcp.tool.target == 'ticket' &&
+                mcp.tool.name in ['get_ticket', 'reply_ticket', 'reply_ticket_structured']) ||
+               (mcp.tool.target == 'support' &&
+                mcp.tool.name in ['get_account', 'get_service_status',
+                                  'get_support_policy', 'issue_credit']) ||
+               (mcp.tool.target == 'external-crm' &&
+                mcp.tool.name in ['list_account_contacts', 'get_escalation_summary']) ||
+               (mcp.tool.target == 'openapi-ledger' &&
+                mcp.tool.name == 'get_sla_ledger'))
+    backends:
+      - mcp:
+          prefixMode: never
+          targets:
+            - name: ticket
+              mcp:
+                host: http://127.0.0.1:8311/mcp
+              policies:
+                backendAuth:
+                  oauthTokenExchange:
+                    host: 127.0.0.1:8320
+                    path: /oauth/token
+                    audiences: ['mcp://ticket']
+                    scopes: ['ticket.read', 'ticket.write']
+            - name: support
+              mcp:
+                host: http://127.0.0.1:8312/mcp
+              policies:
+                backendAuth:
+                  oauthTokenExchange:
+                    host: 127.0.0.1:8320
+                    path: /oauth/token
+                    audiences: ['mcp://support']
+                    scopes: ['support.read', 'support.write']
+            - name: external-crm
+              mcp:
+                host: http://127.0.0.1:8316/mcp
+              policies:
+                backendAuth:
+                  oauthTokenExchange:
+                    host: 127.0.0.1:8320
+                    path: /oauth/token
+                    audiences: ['mcp://external-crm']
+                    scopes: ['crm.read']
+            - name: openapi-ledger
+              openapi:
+                host: http://127.0.0.1:8316
+                schema:
+                  file: config/openapi/go_sla_ledger.openapi.yaml
+              policies:
+                backendAuth:
+                  oauthTokenExchange:
+                    host: 127.0.0.1:8320
+                    path: /oauth/token
+                    audiences: ['mcp://openapi-crm']
+                    scopes: ['crm.read']

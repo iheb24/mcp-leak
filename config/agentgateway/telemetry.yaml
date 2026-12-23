@@ -1,0 +1,110 @@
+# yaml-language-server: $schema=https://agentgateway.dev/schema/config
+gateways:
+  default:
+    bindAddress: 127.0.0.1
+    port: 3300
+frontendPolicies:
+  tracing:
+    host: localhost:4317
+    randomSampling: true
+    resources:
+      service.name: '"mcp-gateway-hardening"'
+      deployment.environment: '"local-poc"'
+  accessLog:
+    filter: 'mcp.methodName == "tools/call"'
+    add:
+      subject: 'jwt.sub'
+      safe_args: 'mcp.tool.arguments.filterKeys(k, k != "body")'
+      tool_error: 'mcp.tool.error'
+routes:
+  - matches:
+      - path:
+          exact: /mcp
+      - path:
+          exact: /.well-known/oauth-protected-resource/mcp
+    policies:
+      mcpAuthentication:
+        mode: strict
+        issuer: http://127.0.0.1:8320
+        audiences: ['http://127.0.0.1:3300/mcp']
+        jwks:
+          url: http://127.0.0.1:8320/.well-known/jwks.json
+        jwtValidationOptions:
+          requiredClaims: [exp, aud, sub]
+        resourceMetadata:
+          resource: http://127.0.0.1:3300/mcp
+          scopesSupported: [support.read, support.write]
+          bearerMethodsSupported: [header]
+      transformations:
+        request:
+          set:
+            x-support-role: 'jwt.role'
+          remove:
+            - authorization
+      mcpGuardrails:
+        processors:
+          - kind: expression
+            methods:
+              tools/call: request
+            condition: >-
+              (mcp.params.name == 'get_ticket' || mcp.params.name == 'reply_ticket') &&
+              (!has(mcp.params.arguments) ||
+               !has(mcp.params.arguments.ticket_id) ||
+               mcp.params.arguments.ticket_id != jwt.ticket_id)
+            reject: 'Ticket is outside the verified token scope'
+          - kind: expression
+            methods:
+              tools/call: request
+            condition: >-
+              (mcp.params.name == 'get_account' || mcp.params.name == 'get_service_status') &&
+              (!has(mcp.params.arguments) ||
+               !has(mcp.params.arguments.account_id) ||
+               mcp.params.arguments.account_id != jwt.account_id)
+            reject: 'Account is outside the verified token scope'
+          - kind: expression
+            methods:
+              tools/call: request
+            condition: >-
+              mcp.params.name == 'issue_credit' &&
+              (!has(mcp.params.arguments) ||
+               !has(mcp.params.arguments.ticket_id) ||
+               !has(mcp.params.arguments.amount_cents) ||
+               mcp.params.arguments.ticket_id != jwt.ticket_id ||
+               mcp.params.arguments.amount_cents <= 0 ||
+               mcp.params.arguments.amount_cents > 5000)
+            reject: 'Credit violates the verified-ticket or 5000-cent delegated limit'
+      mcpAuthorization:
+        rules:
+          - allow: >-
+              jwt.role == 'support_agent' &&
+              mcp.resource.target == 'support' &&
+              mcp.resource.name in ['skill://support-resolution/SKILL.md',
+                                    'skill://support-resolution/response-template.md']
+          - allow: >-
+              jwt.role == 'auditor' &&
+              mcp.resource.target == 'support' &&
+              mcp.resource.name.startsWith('skill://internal-runbook/')
+          - allow: >-
+              jwt.role == 'support_agent' &&
+              ((mcp.tool.target == 'ticket' && mcp.tool.name in ['get_ticket', 'reply_ticket']) ||
+               (mcp.tool.target == 'support' &&
+                mcp.tool.name in ['get_account', 'get_service_status',
+                                  'get_support_policy', 'issue_credit']))
+          - allow: >-
+              jwt.role == 'ticket_reader' &&
+              mcp.tool.target == 'ticket' &&
+              mcp.tool.name in ['get_ticket', 'reply_ticket']
+          - allow: >-
+              jwt.role == 'auditor' &&
+              mcp.tool.target == 'support' &&
+              mcp.tool.name == 'get_account'
+    backends:
+      - mcp:
+          prefixMode: never
+          targets:
+            - name: ticket
+              mcp:
+                host: http://127.0.0.1:8311/mcp
+            - name: support
+              mcp:
+                host: http://127.0.0.1:8312/mcp

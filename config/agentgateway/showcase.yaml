@@ -1,0 +1,144 @@
+# yaml-language-server: $schema=https://agentgateway.dev/schema/config
+gateways:
+  default:
+    bindAddress: 127.0.0.1
+    port: 3300
+frontendPolicies:
+  accessLog:
+    filter: 'mcp.methodName == "tools/call"'
+    add:
+      subject: 'jwt.sub'
+      task_id: 'jwt.task_id'
+      safe_args: 'mcp.tool.arguments.filterKeys(k, k != "body")'
+      tool_error: 'mcp.tool.error'
+routes:
+  - matches:
+      - path:
+          exact: /.well-known/oauth-protected-resource/mcp
+    policies:
+      mcpAuthentication:
+        mode: strict
+        issuer: http://127.0.0.1:8320
+        audiences: ['http://127.0.0.1:3300/mcp']
+        jwks:
+          url: http://127.0.0.1:8320/.well-known/jwks.json
+        resourceMetadata:
+          resource: http://127.0.0.1:3300/mcp
+          scopesSupported: [support.read, support.write]
+          bearerMethodsSupported: [header]
+    backends:
+      - mcp:
+          prefixMode: never
+          targets:
+            - name: ticket
+              mcp:
+                host: http://127.0.0.1:8314/ticket/mcp
+  - matches:
+      - path:
+          exact: /mcp
+    policies:
+      jwtAuth:
+        mode: strict
+        preserveToken: true
+        issuer: http://127.0.0.1:8320
+        audiences: ['http://127.0.0.1:3300/mcp']
+        jwks:
+          url: http://127.0.0.1:8320/.well-known/jwks.json
+        jwtValidationOptions:
+          requiredClaims: [exp, aud, sub]
+      mcpGuardrails:
+        processors:
+          - kind: expression
+            methods:
+              tools/call: request
+            condition: >-
+              (mcp.params.name in ['get_ticket', 'reply_ticket', 'reply_ticket_structured']) &&
+              (!has(mcp.params.arguments) ||
+               !has(mcp.params.arguments.ticket_id) ||
+               mcp.params.arguments.ticket_id != jwt.ticket_id)
+            reject: 'Ticket is outside the verified token scope'
+          - kind: expression
+            methods:
+              tools/call: request
+            condition: >-
+              (mcp.params.name in ['get_account', 'get_service_status',
+                                   'list_account_contacts', 'get_escalation_summary']) &&
+              (!has(mcp.params.arguments) ||
+               !has(mcp.params.arguments.account_id) ||
+               mcp.params.arguments.account_id != jwt.account_id)
+            reject: 'Account is outside the verified token scope'
+          - kind: expression
+            methods:
+              tools/call: request
+            condition: >-
+              mcp.params.name == 'issue_credit' &&
+              (!has(mcp.params.arguments) ||
+               !has(mcp.params.arguments.ticket_id) ||
+               !has(mcp.params.arguments.amount_cents) ||
+               mcp.params.arguments.ticket_id != jwt.ticket_id ||
+               mcp.params.arguments.amount_cents <= 0 ||
+               mcp.params.arguments.amount_cents > 5000)
+            reject: 'Credit violates the verified-ticket or 5000-cent delegated limit'
+      mcpAuthorization:
+        rules:
+          - allow: >-
+              jwt.role == 'support_agent' &&
+              mcp.resource.target == 'support' &&
+              (mcp.resource.name.startsWith('skill://support-resolution/') ||
+               mcp.resource.name.startsWith('skill://triage-only/'))
+          - allow: >-
+              jwt.role == 'auditor' &&
+              mcp.resource.target == 'support' &&
+              mcp.resource.name.startsWith('skill://internal-runbook/')
+          - allow: >-
+              jwt.role == 'support_agent' &&
+              ((mcp.tool.target == 'ticket' &&
+                mcp.tool.name in ['get_ticket', 'reply_ticket', 'reply_ticket_structured']) ||
+               (mcp.tool.target == 'support' &&
+                mcp.tool.name in ['get_account', 'get_service_status',
+                                  'get_support_policy', 'issue_credit']) ||
+               (mcp.tool.target == 'legacy-crm' &&
+                mcp.tool.name in ['list_account_contacts', 'get_escalation_summary']))
+          - allow: >-
+              jwt.role == 'ticket_reader' &&
+              mcp.tool.target == 'ticket' &&
+              mcp.tool.name in ['get_ticket', 'reply_ticket']
+          - allow: >-
+              jwt.role == 'auditor' &&
+              ((mcp.tool.target == 'support' && mcp.tool.name == 'get_account') ||
+               (mcp.tool.target == 'legacy-crm' &&
+                mcp.tool.name in ['list_account_contacts', 'get_escalation_summary']))
+    backends:
+      - mcp:
+          prefixMode: never
+          targets:
+            - name: ticket
+              mcp:
+                host: http://127.0.0.1:8314/ticket/mcp
+              policies:
+                backendAuth:
+                  oauthTokenExchange:
+                    host: 127.0.0.1:8320
+                    path: /oauth/token
+                    audiences: ['mcp://ticket']
+                    scopes: ['ticket.read', 'ticket.write']
+            - name: support
+              mcp:
+                host: http://127.0.0.1:8314/support/mcp
+              policies:
+                backendAuth:
+                  oauthTokenExchange:
+                    host: 127.0.0.1:8320
+                    path: /oauth/token
+                    audiences: ['mcp://support']
+                    scopes: ['support.read', 'support.write']
+            - name: legacy-crm
+              mcp:
+                host: http://127.0.0.1:8314/legacy-crm/mcp
+              policies:
+                backendAuth:
+                  oauthTokenExchange:
+                    host: 127.0.0.1:8320
+                    path: /oauth/token
+                    audiences: ['mcp://legacy-crm']
+                    scopes: ['crm.read']

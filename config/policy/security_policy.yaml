@@ -1,0 +1,90 @@
+version: "1.0"
+tools:
+  get_ticket:
+    confidentiality: PUBLIC
+    integrity: UNTRUSTED
+    sink: NONE
+    unstructured_output: false
+  reply_ticket:
+    confidentiality: PUBLIC
+    integrity: TRUSTED
+    sink: EXTERNAL_FREETEXT
+    unstructured_output: false
+  reply_ticket_structured:
+    confidentiality: PUBLIC
+    integrity: TRUSTED
+    sink: EXTERNAL_STRUCTURED
+    unstructured_output: false
+  get_account:
+    confidentiality: PUBLIC
+    integrity: TRUSTED
+    sink: NONE
+    unstructured_output: false
+    non_auditor_output_schema:
+      type: object
+      required: [account_id, plan]
+      properties:
+        account_id:
+          type: string
+        plan:
+          type: string
+      additionalProperties: false
+  get_service_status:
+    confidentiality: INTERNAL
+    integrity: TRUSTED
+    sink: NONE
+    unstructured_output: false
+  get_support_policy:
+    confidentiality: PUBLIC
+    integrity: TRUSTED
+    sink: NONE
+    unstructured_output: false
+  issue_credit:
+    confidentiality: INTERNAL
+    integrity: TRUSTED
+    sink: INTERNAL_STATE
+    unstructured_output: false
+  list_account_contacts:
+    confidentiality: PUBLIC
+    integrity: TRUSTED
+    sink: NONE
+    unstructured_output: false
+    non_auditor_output_schema:
+      type: object
+      required: [account_id, contacts]
+      properties:
+        account_id:
+          type: string
+        contacts:
+          type: array
+          items:
+            type: object
+            required: [department, tier]
+            properties:
+              department:
+                type: string
+              tier:
+                type: string
+            additionalProperties: false
+      additionalProperties: false
+  get_escalation_summary:
+    confidentiality: CONFIDENTIAL
+    integrity: TRUSTED
+    sink: NONE
+    unstructured_output: true
+  get_sla_ledger:
+    confidentiality: PUBLIC
+    integrity: TRUSTED
+    sink: NONE
+    unstructured_output: false
+    non_auditor_output_schema:
+      type: object
+      required: [account_id, tier, sla_target_pct]
+      properties:
+        account_id:
+          type: string
+        tier:
+          type: string
+        sla_target_pct:
+          type: number
+      additionalProperties: false

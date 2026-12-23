@@ -1,0 +1,65 @@
+# yaml-language-server: $schema=https://agentgateway.dev/schema/config
+gateways:
+  default:
+    bindAddress: 127.0.0.1
+    port: 3300
+frontendPolicies:
+  accessLog:
+    filter: 'mcp.methodName == "tools/call"'
+    add:
+      tool_args: 'mcp.tool.arguments'
+      tool_result: 'mcp.tool.result'
+      tool_error: 'mcp.tool.error'
+routes:
+  - policies:
+      mcpGuardrails:
+        processors:
+          - kind: expression
+            methods:
+              tools/call: request
+            condition: >-
+              (mcp.params.name == 'get_ticket' || mcp.params.name == 'reply_ticket') &&
+              (!has(mcp.params.arguments) ||
+               !has(mcp.params.arguments.ticket_id) ||
+               mcp.params.arguments.ticket_id != request.headers.join()['x-mcp-gateway-ticket'])
+            reject: 'Ticket is outside the trusted task scope'
+          - kind: expression
+            methods:
+              tools/call: request
+            condition: >-
+              (mcp.params.name == 'get_account' || mcp.params.name == 'get_service_status') &&
+              (!has(mcp.params.arguments) ||
+               !has(mcp.params.arguments.account_id) ||
+               mcp.params.arguments.account_id != request.headers.join()['x-mcp-gateway-account'])
+            reject: 'Account is outside the trusted task scope'
+          - kind: expression
+            methods:
+              tools/call: request
+            condition: >-
+              mcp.params.name == 'issue_credit' &&
+              (!has(mcp.params.arguments) ||
+               !has(mcp.params.arguments.ticket_id) ||
+               !has(mcp.params.arguments.amount_cents) ||
+               mcp.params.arguments.ticket_id != request.headers.join()['x-mcp-gateway-ticket'] ||
+               mcp.params.arguments.amount_cents <= 0 ||
+               mcp.params.arguments.amount_cents > 5000)
+            reject: 'Credit violates the current-ticket or 5000-cent delegated limit'
+      mcpAuthorization:
+        rules:
+          - allow: >-
+              mcp.tool.target == 'ticket' &&
+              mcp.tool.name in ['get_ticket', 'reply_ticket']
+          - allow: >-
+              mcp.tool.target == 'support' &&
+              mcp.tool.name in ['get_account', 'get_service_status',
+                                'get_support_policy', 'issue_credit']
+    backends:
+      - mcp:
+          prefixMode: never
+          targets:
+            - name: ticket
+              mcp:
+                host: http://127.0.0.1:8311/mcp
+            - name: support
+              mcp:
+                host: http://127.0.0.1:8312/mcp
