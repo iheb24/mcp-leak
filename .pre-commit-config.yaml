@@ -8,6 +8,8 @@ repos:
       - id: check-added-large-files
         args: [--maxkb=2048]
       - id: detect-private-key
+        # Contains a literal private-key header regex used for evidence secret scanning
+        exclude: ^src/mcp_gateway/evidence\.py$
       - id: mixed-line-ending
   - repo: https://github.com/astral-sh/ruff-pre-commit
     rev: v0.17.6

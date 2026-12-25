@@ -137,7 +137,7 @@ All **12/12** targeted probes against `PolicyCore` / `policy_gateway.py` passed:
 5. Mid-session tool addition and silent removal blocking (full catalog-set pinning)
 6. Confidential-only free-text egress blocking (`egress_mode="strict_confidential"`)
 7. Default-deny unknown MCP methods (`-32601`) and fail-closed unknown tools
-8. MCP 2026 `tasks/get` and `tasks/result` ownership (`-32004`) and originating-tool schema/taint enforcement
+8. Poll-based MCP `2026-07-28` `tasks/get` taint and schema enforcement (`-32004` on untracked tasks), plus deliberate compatibility guarding on `2025-11-25` experimental `tasks/result` so neither path can launder unprojected outputs
 9. Per-session `asyncio.Lock` serialization (`check -> execute -> record`) and malformed JSON/SSE/base64 fail-closed handling (`-32005`)
 10. Skill discovery metadata-only poisoning (`frontmatter.description`) blocked on both `skills/list` and `skills/get` (`-32002`) even when all file SHA-256 digests match the signed bundle
 11. Cross-target async `taskId` collision (`"mcp-task-42"` created on `legacy-crm`, queried on `support`) blocked with `-32004`
@@ -168,7 +168,7 @@ Tested across Python FastMCP, compiled Go `1.24` ([external/go_crm_mcp/main.go](
 
 ### 7. Interleaved Latency, Dual-Concurrency Throughput & RSS Benchmark (`SC-BENCHMARK-a1-20261223T210228Z-4400811d`)
 
-Local macOS arm64 microbenchmark across **4 rotated rounds (4×4 Latin square) × 100 sequential iterations + 800 same-task concurrent calls + 800 multi-task concurrent calls per mode (`7,200` measured calls total)**, with 1,000 bootstrap resamples for 95% CIs on `p50`:
+Local macOS arm64 microbenchmark across **4 modes interleaved over 4 rotated rounds (4×4 Latin square, 25 iterations per round, warmup excluded)**. Each mode executes `100` sequential `get_account` calls, `100` sequential `list_account_contacts` calls, `800` same-task concurrent calls (`100` bursts of `8`), and `800` multi-task concurrent calls (`100` bursts of `8`), giving **`1,800` measured calls per mode (`7,200` total)**, with 1,000 bootstrap resamples for 95% CIs on `p50`:
 
 | Mode | `get_account` p50 [95% CI] / p95 / p99 | `list_account_contacts` p50 [95% CI] / p95 / p99 | Same-Task Concurrent (8×, `n=800`) p50 / p95 / p99 / Throughput | Multi-Task Concurrent (8×, `n=800`) p50 / p95 / p99 / Throughput | RSS (`gateway` + plane) |
 | :--- | ---: | ---: | ---: | ---: | ---: |

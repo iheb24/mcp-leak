@@ -1,0 +1,10 @@
+# Gitleaks configuration for mcp-leak (mcp-gateway).
+# Scoped allowlist for ONE verified non-secret: the Python cryptography type
+# annotation `Ed25519PrivateKey` in src/mcp_gateway/supply_chain.py:86, which
+# triggers `generic-api-key` due to the parameter name `private_key` + entropy.
+[extend]
+useDefault = true
+
+[allowlist]
+description = "Python Ed25519PrivateKey class type annotation (not a secret)"
+regexes = ['''^Ed25519PrivateKey$''']
