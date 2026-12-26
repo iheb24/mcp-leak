@@ -1,6 +1,6 @@
 [project]
 name = "mcp-gateway"
-version = "0.2.0"
+version = "0.3.0"
 description = "Two-plane MCP security gateway for stateful IFC, supply-chain governance, and boundary benchmarks"
 readme = "README.md"
 requires-python = ">=3.13,<3.14"
